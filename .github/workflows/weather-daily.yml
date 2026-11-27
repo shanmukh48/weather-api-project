@@ -1,0 +1,31 @@
+# Daily weather fetch — runs weather.py on a schedule and saves the result.
+# Next lesson in the mentorship: this is the GitHub Actions step.
+# No personal access token needed here: Actions uses its own GITHUB_TOKEN.
+name: Daily weather fetch
+
+on:
+  schedule:
+    # 12:00 UTC every day = 7:00 AM ET (winter time)
+    - cron: '0 12 * * *'
+  workflow_dispatch:  # lets Shanmuka run it by hand from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python weather.py
+      - name: Save the new weather file
+        run: |
+          git config user.name "shanmukh48"
+          git config user.email "shanmukh48@users.noreply.github.com"
+          git add data/
+          git diff --cached --quiet || git commit -m "Daily weather fetch"
+          git push
