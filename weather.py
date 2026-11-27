@@ -6,6 +6,8 @@ wttr.in needs no API key, so this runs as-is:
 
 Each run writes a timestamped JSON file into data/, e.g.
 data/weather-2026-11-26T16-15-00.json
+and the same weather as an Excel file, e.g.
+data/weather-2026-11-26T16-15-00.xlsx
 """
 
 import argparse
@@ -15,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
+from openpyxl import Workbook
 
 # A few cities to pick from (wttr.in takes a place name).
 CITIES = {
@@ -36,14 +39,56 @@ def fetch_weather(place: str) -> dict:
     return response.json()
 
 
-def save_weather(city: str, data: dict, data_dir: Path) -> Path:
-    """Save the API response as a timestamped JSON file. Returns its path."""
+def save_weather_excel(city: str, data: dict, data_dir: Path, stamp: str) -> Path:
+    """Save the current conditions as a simple Excel file. Returns its path.
+
+    One sheet called "Weather" with two columns: Field and Value.
+    openpyxl is the library that writes .xlsx files.
+    """
+    current = (data.get("current_condition") or [{}])[0]
+    desc = (current.get("weatherDesc") or [{}])[0].get("value", "")
+    rows = [
+        ("City", city),
+        ("Fetched at (UTC)", stamp),
+        ("Condition", desc),
+        ("Temperature (F)", current.get("temp_F")),
+        ("Temperature (C)", current.get("temp_C")),
+        ("Feels like (F)", current.get("FeelsLikeF")),
+        ("Feels like (C)", current.get("FeelsLikeC")),
+        ("Humidity (%)", current.get("humidity")),
+        ("Cloud cover (%)", current.get("cloudcover")),
+        ("Wind speed (mph)", current.get("windspeedMiles")),
+        ("Wind direction", current.get("winddir16Point")),
+        ("Pressure (mb)", current.get("pressure")),
+        ("Precipitation (mm)", current.get("precipMM")),
+        ("Visibility (miles)", current.get("visibilityMiles")),
+        ("Observation time", current.get("observation_time")),
+    ]
+    path = data_dir / f"weather-{city}-{stamp}.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Weather"
+    ws.append(["Field", "Value"])
+    for field, value in rows:
+        ws.append([field, value])
+    ws.column_dimensions["A"].width = 22
+    ws.column_dimensions["B"].width = 30
+    wb.save(path)
+    return path
+
+
+def save_weather(city: str, data: dict, data_dir: Path) -> tuple[Path, str]:
+    """Save the API response as a timestamped JSON file.
+
+    Returns the file path and the timestamp, so main() can reuse the
+    same timestamp for the Excel file.
+    """
     data_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
     path = data_dir / f"weather-{city}-{stamp}.json"
     payload = {"city": city, "fetched_at_utc": stamp, "api_response": data}
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    return path
+    return path, stamp
 
 
 def main() -> int:
@@ -68,9 +113,11 @@ def main() -> int:
         print(f"Could not reach the weather API: {exc}", file=sys.stderr)
         return 1
 
-    path = save_weather(args.city, data, args.data_dir)
+    path, stamp = save_weather(args.city, data, args.data_dir)
+    excel_path = save_weather_excel(args.city, data, args.data_dir, stamp)
     current = (data.get("current_condition") or [{}])[0]
     print(f"Saved {path}")
+    print(f"Saved {excel_path}")
     print(
         f"{args.city.title()}: {current.get('temp_F')} F, "
         f"feels like {current.get('FeelsLikeF')} F, "
